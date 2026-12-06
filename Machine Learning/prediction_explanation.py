@@ -1,21 +1,9 @@
-"""
-prediction_explanation.py
-
-Human-readable explanations for the two-tier endometriosis prediction
-pipeline used by predict.py.
-
-This module explains model output without presenting it as a medical
- diagnosis. It is intentionally separate from the prediction logic so
-that the wording can be updated without changing the model code.
-"""
-
-
 def _percent(probability: float) -> str:
     return f"{probability * 100:.1f}%"
 
 
 def explain_tier1(probability: float, threshold: float = 0.5) -> str:
-    """Explain the Tier 1 home-symptom prediction."""
+    
     percentage = _percent(probability)
 
     if probability >= threshold:
@@ -47,7 +35,7 @@ def explain_tier1(probability: float, threshold: float = 0.5) -> str:
 
 
 def explain_tier1_follow_up() -> str:
-    """Explain why Tier 2 laboratory information may be requested."""
+    
     return (
         "NEXT STEP\n"
         "Because the Tier 1 result is elevated, the two-tier pipeline can use "
@@ -60,7 +48,7 @@ def explain_tier1_follow_up() -> str:
 
 
 def explain_tier2(probability: float, threshold: float = 0.5) -> str:
-    """Explain the Tier 2 prediction using symptom + laboratory information."""
+    
     percentage = _percent(probability)
 
     if probability >= threshold:
@@ -98,14 +86,12 @@ def explain_tier2(probability: float, threshold: float = 0.5) -> str:
         + "\n\n"
         + action
         + "\n\n"
-        "IMPORTANT: This model output is a prediction based on the project's "
-        "training data. It is not a medical diagnosis and should not be used "
-        "as a substitute for professional medical advice."
+        
     )
 
 
 def explain_no_labs() -> str:
-    """Explain an elevated Tier 1 result when laboratory values are unavailable."""
+    
     return (
         "LAB RESULTS NOT PROVIDED\n"
         "CA-125 and CRP values were not provided, so the Tier 2 model was not "
@@ -118,7 +104,7 @@ def explain_no_labs() -> str:
 
 
 def explain_pipeline(result: dict, threshold: float = 0.5) -> str:
-    """Build one complete explanation from the dictionary returned by run_pipeline."""
+   
     parts = [explain_tier1(result["tier1_probability"], threshold)]
 
     if not result["tier1_flagged"]:
@@ -133,3 +119,36 @@ def explain_pipeline(result: dict, threshold: float = 0.5) -> str:
         parts.append(explain_tier2(result["tier2_probability"], threshold))
 
     return "\n\n".join(parts)
+
+
+if __name__ == "__main__":
+    print("Testing _percent with a score of 0.879")
+    print(_percent(0.879))
+
+    print("\nTesting explain_tier1 with an elevated score (0.879)")
+    print(explain_tier1(0.879))
+
+    print("\nTesting explain_tier1 with a low score (0.061)")
+    print(explain_tier1(0.061))
+
+    print("\nTesting explain_tier1_follow_up")
+    print(explain_tier1_follow_up())
+
+    print("\nTesting explain_tier2 with an elevated score (0.996)")
+    print(explain_tier2(0.996))
+
+    print("\nTesting explain_tier2 with a low score (0.0004)")
+    print(explain_tier2(0.0004))
+
+    print("\nTesting explain_no_labs")
+    print(explain_no_labs())
+
+    print("\nTesting explain_pipeline with three example results")
+    examples = {
+        "Low symptom score": {"tier1_probability": 0.061, "tier1_flagged": False, "tier2_probability": None},
+        "Elevated, no lab values": {"tier1_probability": 0.879, "tier1_flagged": True, "tier2_probability": None},
+        "Elevated, with lab values": {"tier1_probability": 0.879, "tier1_flagged": True, "tier2_probability": 0.996},
+    }
+    for label, example in examples.items():
+        print(f"\n--- Example: {label} ---")
+        print(explain_pipeline(example))
