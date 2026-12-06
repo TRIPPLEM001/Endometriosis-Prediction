@@ -1,21 +1,6 @@
-"""
-predict.py
 
-Runs the two-tier prediction pipeline on a new patient:
 
-  1. Tier 1 (instant, free): predict risk from home-only symptoms.
-     If risk probability >= TIER1_THRESHOLD, flag as elevated risk
-     and recommend a mail-in CA-125/CRP finger-prick kit.
-  2. Tier 2 (few-day turnaround): if CA-125/CRP values are supplied
-     (e.g. once the mail-in kit results arrive), predict again with
-     the refined model for a refined estimate.
-
-Usage:
-    python src/predict.py                  # interactive prompt
-    python src/predict.py --demo            # run on a built-in example
-"""
-
-import sys
+import math
 import argparse
 import joblib
 import numpy as np
@@ -34,16 +19,71 @@ TIER1_FIELDS = [
 ]
 TIER2_EXTRA_FIELDS = ["CA_125_Level", "CRP_Level"]
 
+FEATURE_BOUNDS: dict[str, tuple[float, float]] = {
+    "Age": (12, 65),
+    "BMI": (12.0, 70.0),
+    "Cycle_Length": (15, 90),
+    "Age_of_Menarche": (8, 20),
+    "Dysmenorrhea_Score": (0, 10),
+    "Pelvic_Pain_Score": (0, 10),
+    "Dyspareunia_Score": (0, 10),
+    "Dyschezia_Score": (0, 10),
+    "Urinary_Symptoms_Score": (0, 10),
+    "Family_History": (0, 1),
+    "Infertility_Status": (0, 1),
+    "Mental_Health_Score": (0, 10),
+    "CA_125_Level": (0.0, 5000.0),
+    "CRP_Level": (0.0, 500.0),
+}
+
+INTEGER_FIELDS = {
+    "Age",
+    "Cycle_Length",
+    "Age_of_Menarche",
+    "Dysmenorrhea_Score",
+    "Pelvic_Pain_Score",
+    "Dyspareunia_Score",
+    "Dyschezia_Score",
+    "Urinary_Symptoms_Score",
+    "Family_History",
+    "Infertility_Status",
+    "Mental_Health_Score",
+}
+
+
+def validate_patient_inputs(patient: dict) -> None:
+
+    missing = [f for f in TIER1_FIELDS if patient.get(f) is None]
+    if missing:
+        raise ValueError(f"Missing required Tier 1 fields: {missing}")
+
+    for feature, (low, high) in FEATURE_BOUNDS.items():
+        if feature not in patient or patient[feature] is None:
+            continue
+        val = patient[feature]
+        if isinstance(val, bool) and feature not in {"Family_History", "Infertility_Status"}:
+            raise ValueError(f"{feature} must be numeric, got boolean.")
+        try:
+            num = float(val)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{feature} must be numeric, got {val!r}.") from exc
+        if not math.isfinite(num):
+            raise ValueError(f"{feature} must be a finite number.")
+        if num < low or num > high:
+            raise ValueError(f"{feature}={val} is out of valid range [{low}, {high}].")
+        if feature in INTEGER_FIELDS and not num.is_integer():
+            raise ValueError(f"{feature} must be a whole number, got {val!r}.")
+
 
 def load_tier_bundle(tier_name: str):
-    """Load {model, scaler, feature_names} for a tier."""
+   
     model_bundle = joblib.load(f"{MODEL_DIR}/{tier_name}_model.pkl")
     scaler = joblib.load(f"data/processed/{tier_name}/scaler.pkl")
     return model_bundle["model"], scaler, model_bundle["feature_names"]
 
 
 def predict_with_tier(model, scaler, feature_names, patient: dict):
-    """Score a patient dict against a fitted tier model. Returns probability."""
+    
     row = pd.DataFrame([{f: patient[f] for f in feature_names}])
     row_scaled = pd.DataFrame(scaler.transform(row), columns=feature_names)
     proba = model.predict_proba(row_scaled)[0, 1]
@@ -51,14 +91,9 @@ def predict_with_tier(model, scaler, feature_names, patient: dict):
 
 
 def run_pipeline(patient: dict, verbose: bool = True):
-    """
-    Full two-tier pipeline for one patient.
+    
+    validate_patient_inputs(patient)
 
-    patient: dict containing at least all TIER1_FIELDS. May also
-             contain TIER2_EXTRA_FIELDS if lab results are available.
-
-    Returns a dict summarizing the outcome.
-    """
     model1, scaler1, features1 = load_tier_bundle("tier1")
     proba1 = predict_with_tier(model1, scaler1, features1, patient)
     flagged = proba1 >= TIER1_THRESHOLD
@@ -118,12 +153,37 @@ def run_pipeline(patient: dict, verbose: bool = True):
     return result
 
 
-def prompt_float(label: str) -> float:
+def prompt_float(label: str, field_name: str) -> float:
+    low, high = FEATURE_BOUNDS[field_name]
+    must_be_int = field_name in INTEGER_FIELDS
     while True:
         try:
-            return float(input(f"  {label}: ").strip())
+            val = float(input(f"  {label}: ").strip())
+            if not math.isfinite(val) or val < low or val > high:
+                print(f"  Please enter a value between {low} and {high}.")
+                continue
+            if must_be_int and not val.is_integer():
+                print("  Please enter a whole number.")
+                continue
+            return int(val) if must_be_int else val
         except ValueError:
-            print("  Please enter a number.")
+            print("  Please enter a valid number.")
+
+
+def prompt_optional_float(label: str, field_name: str) -> float | None:
+    low, high = FEATURE_BOUNDS[field_name]
+    while True:
+        raw = input(f"  {label}: ").strip()
+        if not raw:
+            return None
+        try:
+            val = float(raw)
+            if not math.isfinite(val) or val < low or val > high:
+                print(f"  Please enter a value between {low} and {high} (or press Enter to skip).")
+                continue
+            return val
+        except ValueError:
+            print("  Please enter a valid number (or press Enter to skip).")
 
 
 def prompt_int01(label: str) -> int:
@@ -137,27 +197,24 @@ def prompt_int01(label: str) -> int:
 def interactive_patient() -> dict:
     print("Enter Tier 1 (home) symptom info:")
     patient = {
-        "Age": prompt_float("Age"),
-        "BMI": prompt_float("BMI"),
-        "Cycle_Length": prompt_float("Cycle length (days)"),
-        "Age_of_Menarche": prompt_float("Age at first period"),
-        "Dysmenorrhea_Score": prompt_float("Dysmenorrhea (period pain) score, 0-10"),
-        "Pelvic_Pain_Score": prompt_float("Pelvic pain score, 0-10"),
-        "Dyspareunia_Score": prompt_float("Dyspareunia (pain during sex) score, 0-10"),
-        "Dyschezia_Score": prompt_float("Dyschezia (painful bowel movements) score, 0-10"),
-        "Urinary_Symptoms_Score": prompt_float("Urinary symptoms score, 0-10"),
+        "Age": prompt_float("Age", "Age"),
+        "BMI": prompt_float("BMI", "BMI"),
+        "Cycle_Length": prompt_float("Cycle length (days)", "Cycle_Length"),
+        "Age_of_Menarche": prompt_float("Age at first period", "Age_of_Menarche"),
+        "Dysmenorrhea_Score": prompt_float("Dysmenorrhea (period pain) score, 0-10", "Dysmenorrhea_Score"),
+        "Pelvic_Pain_Score": prompt_float("Pelvic pain score, 0-10", "Pelvic_Pain_Score"),
+        "Dyspareunia_Score": prompt_float("Dyspareunia (pain during sex) score, 0-10", "Dyspareunia_Score"),
+        "Dyschezia_Score": prompt_float("Dyschezia (painful bowel movements) score, 0-10", "Dyschezia_Score"),
+        "Urinary_Symptoms_Score": prompt_float("Urinary symptoms score, 0-10", "Urinary_Symptoms_Score"),
         "Family_History": prompt_int01("Family history of endometriosis"),
         "Infertility_Status": prompt_int01("Current infertility"),
-        "Mental_Health_Score": prompt_float("Mental health score, 0-10"),
+        "Mental_Health_Score": prompt_float("Mental health score, 0-10", "Mental_Health_Score"),
     }
 
-    proba_preview_ready = True
     print("\n(Optional) If you already have CA-125/CRP lab results, enter them now.")
     print("Otherwise press Enter to skip - you'll be told if a mail-in kit is recommended.")
-    ca125_raw = input("  CA-125 level (or press Enter to skip): ").strip()
-    crp_raw = input("  CRP level (or press Enter to skip): ").strip()
-    patient["CA_125_Level"] = float(ca125_raw) if ca125_raw else None
-    patient["CRP_Level"] = float(crp_raw) if crp_raw else None
+    patient["CA_125_Level"] = prompt_optional_float("CA-125 level (or press Enter to skip)", "CA_125_Level")
+    patient["CRP_Level"] = prompt_optional_float("CRP level (or press Enter to skip)", "CRP_Level")
 
     return patient
 
