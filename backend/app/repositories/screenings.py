@@ -1,16 +1,3 @@
-"""
-screenings.py
-
-All database access for screenings.
-
-Ownership rule: every function takes a user_id and filters by it. A
-screening that exists but belongs to someone else is treated exactly like
-one that doesn't exist (None / False), so the API can answer 404 for both
-and never reveals which ids are real.
-
-Write functions commit before returning.
-"""
-
 import uuid
 
 from sqlalchemy import delete, func, select

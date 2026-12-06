@@ -1,22 +1,3 @@
-"""
-models.py
-
-Two tables:
-
-  users      - account, password hash, and the consent the person gave.
-  screenings - one row per screening: the answers, the scores, the
-               explanation, and which model version produced them.
-
-Design notes
-  * Answers are stored as JSON rather than one column per symptom, so
-    retraining with different features doesn't require a migration for
-    every change. `model_version` says which feature set a row belongs to.
-  * The database itself enforces basic sanity (probabilities in [0, 1],
-    a known recommendation code, Tier 2 fields set together), so a bug in
-    application code can't quietly store nonsense.
-  * Types are portable: Postgres in production, SQLite in tests.
-"""
-
 import uuid
 from datetime import datetime, timezone
 

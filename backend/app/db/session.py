@@ -1,11 +1,3 @@
-"""
-session.py
-
-Engine and session creation. The module-level engine is built lazily from
-settings, so importing this file doesn't need a database or any environment
-variables. Tests build their own engine with make_engine().
-"""
-
 from collections.abc import Iterator
 from functools import lru_cache
 
