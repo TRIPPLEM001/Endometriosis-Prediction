@@ -30,10 +30,10 @@ for tier in TIERS:
     cv = StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=RANDOM_STATE)
     for name, model in make_candidate_models().items():
         print(f"\n  Running {name} ...")
-        # cross-validation on the training data only (used to choose the best model)
+       
         cv_scores = cross_val_score(model, Xtr, ytr, cv=cv, scoring="roc_auc")
         cv_auc = cv_scores.mean()
-        # train on all training data, then test on the held-out test data
+        
         model.fit(Xtr, ytr)
         pred = model.predict(Xte)
         prob = model.predict_proba(Xte)[:, 1]
